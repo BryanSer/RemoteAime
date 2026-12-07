@@ -1,0 +1,6 @@
+# Copy to local.properties to customize locally generated launchers.
+# This address is kept out of the JARs.
+remoteAime.serverUrl=http://localhost:18765
+# remoteAime.useSystemNode=true
+# Optional: embed the same connection token in both local JARs.
+# remoteAime.clientToken=

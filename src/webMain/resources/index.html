@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#176c66">
+  <title>RemoteAime · 卡号管理</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; background: #f3f6f8; }
+    #composeApp { position: fixed; inset: 0; }
+    #boot { position: fixed; inset: 0; display: grid; place-content: center; color: #6b7b89;
+      background: #f3f6f8; font: 14px system-ui, sans-serif; pointer-events: none; }
+    noscript { display: block; padding: 32px; font: 16px system-ui, sans-serif; }
+  </style>
+</head>
+<body>
+  <div id="composeApp"></div>
+  <div id="boot" role="status">正在加载卡号管理…</div>
+  <noscript>请在浏览器中启用 JavaScript 后使用 RemoteAime。</noscript>
+  <script>
+    window.addEventListener('error', function () {
+      var boot = document.getElementById('boot');
+      if (boot) boot.textContent = '页面加载失败，请刷新重试。';
+    });
+  </script>
+  <script src="remoteaime.js" defer></script>
+</body>
+</html>

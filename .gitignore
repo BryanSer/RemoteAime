@@ -1,0 +1,16 @@
+.gradle/
+.kotlin/
+build/
+.idea/
+*.iml
+.DS_Store
+local.properties
+aime.txt
+.remoteaime/
+.remote-aime-*.tmp
+devices.json
+devices-*.tmp
+client-token
+client-token-*.tmp
+server.lock
+*.log
