@@ -3,7 +3,6 @@ package com.remoteaime.web
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,11 +18,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Button
@@ -46,10 +50,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontFamily
@@ -59,6 +70,7 @@ import androidx.compose.ui.text.platform.LoadedFont
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.ComposeViewport
@@ -193,12 +205,18 @@ private fun RemoteAimeApp() {
     var serverError by remember { mutableStateOf<String?>(null) }
     var historyError by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<Notice?>(null) }
-    var input by remember { mutableStateOf("") }
+    val input = rememberTextFieldState()
     var busy by remember { mutableStateOf(false) }
     var writeGeneration by remember { mutableStateOf(0) }
     var refreshVersion by remember { mutableStateOf(0) }
 
     DisposableEffect(api) { onDispose { api.close() } }
+
+    LaunchedEffect(input) {
+        snapshotFlow { input.text.toString() }.collect {
+            if (input.text.isNotEmpty()) notice = null
+        }
+    }
 
     LaunchedEffect(refreshVersion) {
         while (isActive) {
@@ -225,7 +243,7 @@ private fun RemoteAimeApp() {
     }
 
     LaunchedEffect(selectedId) {
-        input = ""
+        input.clearText()
         notice = null
         history = emptyList()
         historyError = null
@@ -266,7 +284,7 @@ private fun RemoteAimeApp() {
             try {
                 val updated = api.change(target.id, card, version)
                 devices = devices.map { if (it.id == updated.id) updated else it }
-                input = ""
+                input.clearText()
                 notice = Notice("卡号已切换，客户端文件已确认写入。", true)
                 try {
                     history = api.history(target.id)
@@ -293,22 +311,27 @@ private fun RemoteAimeApp() {
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Background)) {
         val compact = maxWidth < 820.dp
+        val mobileViewportHeight = maxHeight.takeIf { compact }
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = if (compact) 18.dp else 36.dp, vertical = 28.dp),
+                .padding(horizontal = if (compact) 14.dp else 36.dp, vertical = if (compact) 16.dp else 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(Modifier.widthIn(max = 1_160.dp).fillMaxWidth()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 28.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = if (compact) 16.dp else 28.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
-                        Text("RemoteAime", fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                    Column(Modifier.weight(1f)) {
+                        Text("RemoteAime", fontSize = if (compact) 25.sp else 27.sp, fontWeight = FontWeight.Bold)
                         Text("卡号管理", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp))
                     }
-                    TextButton(onClick = { refreshVersion += 1 }, enabled = !busy) {
+                    TextButton(
+                        onClick = { refreshVersion += 1 },
+                        enabled = !busy,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text("刷新设备")
                     }
                 }
@@ -330,10 +353,10 @@ private fun RemoteAimeApp() {
                     }
                 } else if (compact) {
                     DevicePanel(devices, selectedId, true, !busy) { selectedId = it }
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(14.dp))
                     if (device != null) {
                         DeviceDetails(device, history, historyLoading, historyError, notice, input, busy, canWrite,
-                            onInput = { input = normalizeInput(it); notice = null }, onSwitch = ::switchCard)
+                            mobileViewportHeight = mobileViewportHeight, onSwitch = ::switchCard)
                     }
                 } else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -343,7 +366,7 @@ private fun RemoteAimeApp() {
                         Box(Modifier.weight(1f)) {
                             if (device != null) {
                                 DeviceDetails(device, history, historyLoading, historyError, notice, input, busy, canWrite,
-                                    onInput = { input = normalizeInput(it); notice = null }, onSwitch = ::switchCard)
+                                    mobileViewportHeight = null, onSwitch = ::switchCard)
                             }
                         }
                     }
@@ -361,27 +384,37 @@ private fun DevicePanel(
     enabled: Boolean,
     onSelect: (String) -> Unit,
 ) {
-    Panel(padding = 16) {
+    val currentDevice = devices.firstOrNull { it.id == selectedId }
+    val collapsible = compact && currentDevice != null && devices.size > 1
+    var expanded by remember(compact, selectedId) { mutableStateOf(false) }
+
+    Panel(padding = if (compact) 12 else 16) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("设备", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text("${devices.count { it.online }} / ${devices.size} 在线", fontSize = 12.sp, color = Muted)
         }
-        Spacer(Modifier.height(14.dp))
-        if (compact) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
+        if (collapsible && currentDevice != null) {
+            DeviceItem(
+                device = currentDevice,
+                isSelected = true,
+                enabled = enabled,
+                actionLabel = if (expanded) "收起" else "切换设备",
             ) {
-                devices.forEach { device ->
-                    DeviceItem(device, device.id == selectedId, enabled, Modifier.width(194.dp)) {
-                        onSelect(device.id)
-                    }
-                }
+                expanded = !expanded
             }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                devices.forEach { device ->
-                    DeviceItem(device, device.id == selectedId, enabled, Modifier.fillMaxWidth()) {
+        }
+        if (!collapsible || expanded) {
+            val choices = if (collapsible) devices.filterNot { it.id == selectedId } else devices
+            val listModifier = if (collapsible) {
+                Modifier.padding(top = 8.dp).heightIn(max = 248.dp).verticalScroll(rememberScrollState())
+            } else {
+                Modifier
+            }
+            Column(listModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                choices.forEach { device ->
+                    DeviceItem(device, device.id == selectedId, enabled && device.id != selectedId) {
+                        expanded = false
                         onSelect(device.id)
                     }
                 }
@@ -391,20 +424,31 @@ private fun DevicePanel(
 }
 
 @Composable
-private fun DeviceItem(device: DeviceView, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun DeviceItem(
+    device: DeviceView,
+    isSelected: Boolean,
+    enabled: Boolean,
+    actionLabel: String? = null,
+    onClick: () -> Unit,
+) {
     Row(
-        modifier = modifier.clip(RoundedCornerShape(10.dp))
-            .background(if (selected) PaleTeal else Color(0xFFF7F9FA))
-            .clickable(enabled = enabled, onClick = onClick).padding(14.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp))
+            .background(if (isSelected) PaleTeal else Color(0xFFF7F9FA))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { selected = isSelected }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         StatusDot(device.online)
         Column(Modifier.weight(1f)) {
-            Text(device.name, fontSize = 14.sp, color = if (selected) Teal else Ink,
+            Text(device.name, fontSize = 14.sp, color = if (isSelected) Teal else Ink,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (device.online) "已连接" else "离线", fontSize = 11.sp,
                 color = Muted, modifier = Modifier.padding(top = 3.dp))
+        }
+        if (actionLabel != null) {
+            Text(actionLabel, fontSize = 13.sp, color = if (enabled) Teal else Muted)
         }
     }
 }
@@ -416,14 +460,16 @@ private fun DeviceDetails(
     historyLoading: Boolean,
     historyError: String?,
     notice: Notice?,
-    input: String,
+    input: TextFieldState,
     busy: Boolean,
     canWrite: Boolean,
-    onInput: (String) -> Unit,
+    mobileViewportHeight: Dp?,
     onSwitch: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Panel {
+    val compact = mobileViewportHeight != null
+    val panelPadding = if (compact) 14 else 24
+    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 20.dp)) {
+        Panel(padding = panelPadding) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(device.name, modifier = Modifier.weight(1f), fontSize = 19.sp,
@@ -437,16 +483,17 @@ private fun DeviceDetails(
                 Text("设备已离线，显示最后一次读取的卡号。", color = Amber, fontSize = 12.sp,
                     modifier = Modifier.padding(top = 12.dp))
             }
-            Column(Modifier.fillMaxWidth().padding(top = 22.dp).clip(RoundedCornerShape(12.dp))
-                .background(PaleTeal).padding(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(top = if (compact) 14.dp else 22.dp).clip(RoundedCornerShape(12.dp))
+                .background(PaleTeal).padding(if (compact) 12.dp else 18.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(if (device.online) "当前卡号" else "上次读取的卡号", fontSize = 12.sp, color = Teal)
                     Text("aime.txt", fontSize = 12.sp, color = Teal)
                 }
-                if (device.snapshot.card != null) {
+                val card = device.snapshot.card
+                if (card != null) {
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 3.dp)) {
                         SelectionContainer {
-                            Text(formatCard(device.snapshot.card!!), fontFamily = FontFamily.Monospace,
+                            Text(formatCard(card), fontFamily = FontFamily.Monospace,
                                 fontSize = (maxWidth.value / 14.5f).coerceAtMost(29f).sp,
                                 fontWeight = FontWeight.Medium, color = Ink, maxLines = 1)
                         }
@@ -463,58 +510,14 @@ private fun DeviceDetails(
                 Text("文件中的卡号格式有误，可以输入有效卡号进行替换。", color = Amber, fontSize = 12.sp,
                     modifier = Modifier.padding(top = 12.dp))
             }
-            Spacer(Modifier.height(24.dp))
-            Text("切换卡号", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(12.dp))
-            val malformed = input.any { it !in '0'..'9' } || input.length > 20
-            val alreadyCurrent = input.isNotEmpty() && input == device.snapshot.card
-            val canSubmit = canWrite && isValidCard(input) && !alreadyCurrent
-            OutlinedTextField(
-                value = input,
-                onValueChange = onInput,
-                modifier = Modifier.fillMaxWidth(),
-                enabled = canWrite,
-                textStyle = TextStyle(fontFamily = MaterialTheme.typography.body1.fontFamily, fontSize = 17.sp, color = Ink),
-                placeholder = { Text("输入或粘贴 20 位卡号", fontSize = 14.sp) },
-                singleLine = true,
-                isError = malformed,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (canSubmit) onSwitch(input) }),
-                shape = RoundedCornerShape(10.dp),
-                colors = TextFieldDefaults.outlinedTextFieldColors(
-                    focusedBorderColor = Teal, unfocusedBorderColor = Line,
-                    disabledBorderColor = Line, backgroundColor = Color.White,
-                ),
-            )
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(when {
-                    malformed -> "卡号只能包含 20 位数字"
-                    alreadyCurrent -> "此卡号正在使用"
-                    !device.online -> "设备重新连接后可切换"
-                    device.snapshot.status == FileStatus.UNREADABLE -> "请先检查客户端的文件读取权限"
-                    else -> "保留前导零"
-                }, modifier = Modifier.weight(1f).padding(end = 8.dp), fontSize = 11.sp, color = if (malformed) Red else Muted)
-                Text("${input.length} / 20", fontSize = 11.sp, color = Muted)
-            }
-            Button(
-                onClick = { onSwitch(input) },
-                enabled = canSubmit,
-                modifier = Modifier.fillMaxWidth().padding(top = 18.dp).height(46.dp),
-                shape = RoundedCornerShape(10.dp),
-                elevation = ButtonDefaults.elevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-            ) {
-                if (busy) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Muted)
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(if (busy) "正在写入…" else "写入卡号", fontSize = 14.sp)
-            }
+            Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
+            CardEditor(device, input, canWrite, busy, mobileViewportHeight, onSwitch)
             if (notice != null) {
                 Spacer(Modifier.height(14.dp))
                 MessageBanner(notice.message, notice.success)
             }
         }
-        Panel {
+        Panel(padding = panelPadding) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("历史卡号", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -543,6 +546,83 @@ private fun DeviceDetails(
 }
 
 @Composable
+private fun CardEditor(
+    device: DeviceView,
+    input: TextFieldState,
+    canWrite: Boolean,
+    busy: Boolean,
+    mobileViewportHeight: Dp?,
+    onSwitch: (String) -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    val editorRequester = remember { BringIntoViewRequester() }
+    var inputFocused by remember { mutableStateOf(false) }
+    // Keep pasted separators in the editor so normalizing them cannot move the caret.
+    val card = normalizeInput(input.text.toString())
+    val malformed = card.any { it !in '0'..'9' } || card.length > 20
+    val alreadyCurrent = card.isNotEmpty() && card == device.snapshot.card
+    val canSubmit = canWrite && isValidCard(card) && !alreadyCurrent
+
+    LaunchedEffect(inputFocused, mobileViewportHeight) {
+        if (inputFocused && mobileViewportHeight != null) editorRequester.bringIntoView()
+    }
+
+    fun submit() {
+        val candidate = normalizeInput(input.text.toString())
+        if (canWrite && isValidCard(candidate) && candidate != device.snapshot.card) {
+            focusManager.clearFocus()
+            onSwitch(candidate)
+        }
+    }
+
+    Column(
+        Modifier.fillMaxWidth().bringIntoViewRequester(editorRequester)
+            .padding(bottom = if (mobileViewportHeight != null) 8.dp else 0.dp),
+    ) {
+        OutlinedTextField(
+            state = input,
+            modifier = Modifier.fillMaxWidth().onFocusChanged { inputFocused = it.isFocused },
+            enabled = canWrite,
+            textStyle = TextStyle(fontFamily = MaterialTheme.typography.body1.fontFamily, fontSize = 17.sp, color = Ink),
+            label = { Text("卡号") },
+            placeholder = { Text("输入或粘贴 20 位卡号", fontSize = 14.sp) },
+            lineLimits = TextFieldLineLimits.SingleLine,
+            isError = malformed,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            onKeyboardAction = { submit() },
+            shape = RoundedCornerShape(10.dp),
+            colors = TextFieldDefaults.outlinedTextFieldColors(
+                focusedBorderColor = Teal, unfocusedBorderColor = Line,
+                disabledBorderColor = Line, backgroundColor = Color.White,
+            ),
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(when {
+                malformed -> "卡号只能包含 20 位数字"
+                alreadyCurrent -> "此卡号正在使用"
+                !device.online -> "设备重新连接后可切换"
+                device.snapshot.status == FileStatus.UNREADABLE -> "请先检查客户端的文件读取权限"
+                else -> "保留前导零"
+            }, modifier = Modifier.weight(1f).padding(end = 8.dp), fontSize = 11.sp, color = if (malformed) Red else Muted)
+            Text("${card.length} / 20", fontSize = 11.sp, color = Muted)
+        }
+        Button(
+            onClick = ::submit,
+            enabled = canSubmit,
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 48.dp),
+            shape = RoundedCornerShape(10.dp),
+            elevation = ButtonDefaults.elevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        ) {
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Muted)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(if (busy) "正在写入…" else "写入卡号", fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
 private fun HistoryRow(entry: HistoryEntry, current: Boolean, enabled: Boolean, onSwitch: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
@@ -557,7 +637,13 @@ private fun HistoryRow(entry: HistoryEntry, current: Boolean, enabled: Boolean, 
         if (current) {
             Text("当前使用", fontSize = 11.sp, color = Teal, modifier = Modifier.padding(start = 8.dp))
         } else {
-            TextButton(onClick = onSwitch, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            TextButton(
+                onClick = onSwitch,
+                enabled = enabled,
+                modifier = Modifier.widthIn(min = 56.dp).heightIn(min = 48.dp)
+                    .semantics { contentDescription = "切换到卡号 ${formatCard(entry.card)}" },
+                contentPadding = PaddingValues(horizontal = 8.dp),
+            ) {
                 Text("切换", fontSize = 12.sp)
             }
         }
